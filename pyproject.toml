@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "telegram-ai-agent"
+version = "0.1.0"
+description = "A PostgreSQL-backed, multi-user LangGraph Telegram assistant."
+requires-python = ">=3.12,<3.13"
+dynamic = ["dependencies"]
+
+[tool.setuptools.packages.find]
+include = ["telegram_ai_agent*"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements-runtime.txt"] }
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+addopts = "-p no:tmpdir -p no:cacheprovider"
+

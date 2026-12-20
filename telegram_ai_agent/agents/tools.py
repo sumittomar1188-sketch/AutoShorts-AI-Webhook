@@ -1,0 +1,88 @@
+import asyncio
+import json
+import logging
+import random
+import re
+
+import aiohttp
+from langchain_core.tools import tool
+from langchain_core.tools import ToolException
+from langchain_tavily import TavilySearch
+
+from telegram_ai_agent.config import Settings
+
+logger = logging.getLogger(__name__)
+
+
+def _search_retryable(error: Exception) -> bool:
+    if isinstance(error, (TimeoutError, aiohttp.ClientError)):
+        return True
+    match = re.search(r"\b(\d{3})\b", str(error))
+    return bool(match and (int(match.group(1)) == 429 or int(match.group(1)) >= 500))
+
+
+def _compact_results(raw_results, max_chars: int) -> tuple[list[dict[str, str]], str]:
+    if isinstance(raw_results, dict):
+        if "error" in raw_results:
+            error = raw_results["error"]
+            if isinstance(error, Exception):
+                raise error
+            raise RuntimeError(f"Tavily search error ({type(error).__name__})")
+        results = raw_results.get("results", [])
+    elif isinstance(raw_results, list):
+        results = raw_results
+    else:
+        raise RuntimeError("Tavily returned an unexpected response type")
+
+    if not results:
+        raise RuntimeError("Tavily returned no results")
+    compact = [
+        {
+            "title": str(result.get("title", ""))[:200],
+            "url": str(result.get("url", ""))[:1000],
+            "content": str(result.get("content", ""))[:max_chars],
+        }
+        for result in results
+        if isinstance(result, dict) and result.get("url")
+    ]
+    if not compact:
+        raise RuntimeError("Tavily returned results without source URLs")
+    return compact, json.dumps(compact, ensure_ascii=False)
+
+
+def build_tools(settings: Settings) -> list:
+    tavily = TavilySearch(
+        max_results=settings.tavily_max_results,
+        tavily_api_key=settings.tavily_api_key.get_secret_value(),
+        include_answer=False,
+        include_raw_content=False,
+        search_depth="basic",
+    )
+
+    @tool("web_search")
+    async def web_search(query: str) -> str:
+        """Search the web for recent or verifiable facts. Returns summaries and source URLs."""
+        logger.info("Tavily search started")
+        for attempt in range(settings.tavily_max_retries + 1):
+            try:
+                raw_results = await asyncio.wait_for(
+                    tavily.ainvoke({"query": query}), timeout=settings.tavily_timeout_seconds
+                )
+                compact, serialized = _compact_results(raw_results, settings.tavily_result_max_chars)
+                logger.info("Tavily search succeeded result_count=%d", len(compact))
+                return serialized
+            except Exception as exc:
+                if attempt < settings.tavily_max_retries and _search_retryable(exc):
+                    delay = random.uniform(0.15, 0.45 * (attempt + 1))
+                    logger.warning(
+                        "Tavily transient failure type=%s retry=%d/%d delay_seconds=%.2f",
+                        type(exc).__name__, attempt + 1, settings.tavily_max_retries, delay,
+                    )
+                    await asyncio.sleep(delay)
+                    continue
+                logger.warning("Tavily search failed type=%s", type(exc).__name__)
+                # ToolException is rendered as an error tool result; no synthetic result or URL is supplied.
+                raise ToolException("Tavily search failed. No search results are available; do not cite any.") from exc
+        raise ToolException("Tavily search failed. No search results are available; do not cite any.")
+
+    return [web_search]

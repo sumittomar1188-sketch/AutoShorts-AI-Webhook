@@ -1,0 +1,5 @@
+-r requirements-runtime.txt
+
+# Test dependencies. Production containers install requirements-runtime.txt only.
+pytest>=8.4,<9
+pytest-asyncio>=1.3,<2
