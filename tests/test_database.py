@@ -14,6 +14,7 @@ from telegram_ai_agent.bot.request_queue import PerUserRequestQueue
 from telegram_ai_agent.database.connection import create_database_engine, create_session_factory
 from telegram_ai_agent.database.models import Base, Conversation, Message, StoryAudioAsset, StoryJob, StoryVideoJob, TelegramUpdateProcessing, User, YouTubeAccount
 from telegram_ai_agent.database.repository import Repository
+from telegram_ai_agent.bot.webhook_receipts import UpdateAlreadyProcessing, WebhookReceipts
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not TEST_DATABASE_URL, reason="Set TEST_DATABASE_URL to run PostgreSQL integration tests")
@@ -204,6 +205,24 @@ async def test_failed_telegram_update_can_resume_and_completed_update_is_idempot
         state = await session.get(TelegramUpdateProcessing, 9001)
     assert state.status == "completed"
     assert state.attempt_count == 2
+
+
+async def test_webhook_receipts_persist_deduplicate_concurrent_delivery_and_allow_retry(repository):
+    receipts = WebhookReceipts(repository.sessions)
+    update_id = 8_765_432_101
+
+    assert await receipts.claim(update_id) == "claimed"
+    concurrent_claims = await asyncio.gather(
+        receipts.claim(update_id), receipts.claim(update_id), return_exceptions=True
+    )
+    assert all(isinstance(result, UpdateAlreadyProcessing) for result in concurrent_claims)
+
+    # A failed handler leaves a durable retryable receipt; a successful retry
+    # stays deduplicated even after a fresh repository/store wrapper is created.
+    await receipts.finish(update_id, "failed")
+    assert await WebhookReceipts(repository.sessions).claim(update_id) == "claimed"
+    await receipts.finish(update_id, "completed")
+    assert await WebhookReceipts(repository.sessions).claim(update_id) == "completed"
 
 
 async def test_story_jobs_are_deduplicated_and_user_isolated(repository):

@@ -127,3 +127,16 @@ def test_story_media_migration_is_additive_and_stores_metadata_only(monkeypatch)
     downgrade = _run_migration(monkeypatch, "0010_story_media_objects.py", "downgrade")
     assert [args[0] for name, args, _ in downgrade if name == "drop_table"] == ["story_media_objects"]
     assert "story_jobs" not in str(downgrade)
+
+
+def test_telegram_webhook_receipt_migration_is_additive(monkeypatch):
+    upgrade = _run_migration(monkeypatch, "0011_telegram_webhook_receipts.py", "upgrade")
+    assert [args[0] for name, args, _ in upgrade if name == "create_table"] == [
+        "telegram_webhook_receipts"
+    ]
+    assert not any(name in {"drop_table", "drop_column", "drop_index"}
+                   for name, _, _ in upgrade)
+    downgrade = _run_migration(monkeypatch, "0011_telegram_webhook_receipts.py", "downgrade")
+    assert [args[0] for name, args, _ in downgrade if name == "drop_table"] == [
+        "telegram_webhook_receipts"
+    ]

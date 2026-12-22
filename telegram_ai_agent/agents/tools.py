@@ -3,6 +3,7 @@ import json
 import logging
 import random
 import re
+from typing import Any
 
 import aiohttp
 from langchain_core.tools import tool
@@ -10,15 +11,48 @@ from langchain_core.tools import ToolException
 from langchain_tavily import TavilySearch
 
 from telegram_ai_agent.config import Settings
+from telegram_ai_agent.observability import log_context
 
 logger = logging.getLogger(__name__)
 
 
+def _search_error_diagnostics(error: Exception) -> dict[str, Any]:
+    status = getattr(error, "status", None) or getattr(error, "status_code", None)
+    if not isinstance(status, int):
+        # langchain-tavily currently raises a plain Exception("Error 401: ...")
+        # for non-200 responses, so only extract the numeric status from its text.
+        match = re.search(r"\bError\s+(\d{3})\s*:", str(error), re.IGNORECASE)
+        status = int(match.group(1)) if match else None
+
+    if isinstance(error, (TimeoutError, asyncio.TimeoutError)):
+        category = "timeout"
+    elif isinstance(error, json.JSONDecodeError):
+        category = "malformed_response"
+    elif status in {401, 403}:
+        category = "authentication"
+    elif status == 429:
+        category = "rate_limit"
+    elif isinstance(status, int) and 500 <= status <= 599:
+        category = "server_error"
+    elif isinstance(status, int) and 400 <= status <= 499:
+        category = "request_rejected"
+    elif isinstance(error, aiohttp.ClientError):
+        category = "network_error"
+    elif isinstance(error, RuntimeError):
+        category = "invalid_results"
+    else:
+        category = "unexpected_error"
+    return {
+        "operation": "tavily_search",
+        "category": category,
+        "exception_class": type(error).__name__,
+        **({"http_status": status} if isinstance(status, int) else {}),
+    }
+
+
 def _search_retryable(error: Exception) -> bool:
-    if isinstance(error, (TimeoutError, aiohttp.ClientError)):
-        return True
-    match = re.search(r"\b(\d{3})\b", str(error))
-    return bool(match and (int(match.group(1)) == 429 or int(match.group(1)) >= 500))
+    diagnostics = _search_error_diagnostics(error)
+    return diagnostics["category"] in {"timeout", "network_error", "rate_limit", "server_error"}
 
 
 def _compact_results(raw_results, max_chars: int) -> tuple[list[dict[str, str]], str]:
@@ -75,12 +109,20 @@ def build_tools(settings: Settings) -> list:
                 if attempt < settings.tavily_max_retries and _search_retryable(exc):
                     delay = random.uniform(0.15, 0.45 * (attempt + 1))
                     logger.warning(
-                        "Tavily transient failure type=%s retry=%d/%d delay_seconds=%.2f",
-                        type(exc).__name__, attempt + 1, settings.tavily_max_retries, delay,
+                        "Tavily search transient failure",
+                        extra=log_context(
+                            **_search_error_diagnostics(exc),
+                            retry=attempt + 1,
+                            max_retries=settings.tavily_max_retries,
+                            delay_seconds=round(delay, 2),
+                        ),
                     )
                     await asyncio.sleep(delay)
                     continue
-                logger.warning("Tavily search failed type=%s", type(exc).__name__)
+                logger.warning(
+                    "Tavily search failed",
+                    extra=log_context(**_search_error_diagnostics(exc)),
+                )
                 # ToolException is rendered as an error tool result; no synthetic result or URL is supplied.
                 raise ToolException("Tavily search failed. No search results are available; do not cite any.") from exc
         raise ToolException("Tavily search failed. No search results are available; do not cite any.")

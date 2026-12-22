@@ -6,6 +6,72 @@ from sqlalchemy.engine import make_url
 from telegram_ai_agent.config import Settings
 
 
+@pytest.mark.parametrize("scheme", ["postgresql://", "postgres://", "postgresql+asyncpg://"])
+def test_settings_accepts_supported_postgres_url_schemes(scheme):
+    settings = Settings(
+        _env_file=None,
+        telegram_bot_token=SecretStr("telegram-test"),
+        groq_api_key=SecretStr("groq-test"),
+        tavily_api_key=SecretStr("tavily-test"),
+        database_url=SecretStr(f"{scheme}user:placeholder@localhost/telegram_ai_db"),
+    )
+
+    assert settings.database_url.get_secret_value().startswith(scheme)
+
+
+@pytest.mark.parametrize("url", [
+    "mysql://user:placeholder@localhost/telegram_ai_db",
+    "sqlite:///telegram_ai_db",
+    "postgresql+psycopg://user:placeholder@localhost/telegram_ai_db",
+])
+def test_settings_rejects_unsupported_database_url_schemes(url):
+    with pytest.raises(ValidationError, match="DATABASE_URL must use a PostgreSQL URL"):
+        Settings(
+            _env_file=None,
+            telegram_bot_token=SecretStr("telegram-test"),
+            groq_api_key=SecretStr("groq-test"),
+            tavily_api_key=SecretStr("tavily-test"),
+            database_url=SecretStr(url),
+        )
+
+
+def _settings_with_webhook_url(url):
+    return Settings(
+        _env_file=None,
+        telegram_bot_token=SecretStr("telegram-test"),
+        telegram_webhook_secret=SecretStr("webhook-secret-123"),
+        telegram_webhook_url=url,
+        groq_api_key=SecretStr("groq-test"),
+        tavily_api_key=SecretStr("tavily-test"),
+        database_url=SecretStr("postgresql://user:placeholder@localhost/telegram_ai_db"),
+    )
+
+
+@pytest.mark.parametrize("url", [
+    "https://public.example",
+    "https://public.example/",
+    "https://public.example:8443",
+])
+def test_settings_accepts_public_https_webhook_base_url(url):
+    settings = _settings_with_webhook_url(url)
+
+    assert settings.telegram_webhook_url == url.rstrip("/")
+
+
+@pytest.mark.parametrize("url", [
+    "http://public.example",
+    "not-a-url",
+    "https://",
+    "https://user:pass@public.example",
+    "https://public.example/telegram/webhook",
+    "https://public.example?token=secret",
+    "https://public.example:99999",
+])
+def test_settings_rejects_invalid_public_webhook_base_url(url):
+    with pytest.raises(ValidationError, match="TELEGRAM_WEBHOOK_URL"):
+        _settings_with_webhook_url(url)
+
+
 def test_checkpoint_url_translates_asyncpg_timeout_for_psycopg():
     settings = Settings(
         telegram_bot_token=SecretStr("telegram-test"),

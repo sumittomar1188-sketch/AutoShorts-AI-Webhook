@@ -18,6 +18,10 @@ def mark_ready(value: bool) -> None:
         _ready.clear()
 
 
+def is_ready() -> bool:
+    return _ready.is_set()
+
+
 class HealthServer:
     def __init__(self, port: int, *, host: str = "0.0.0.0", oauth_callback_port: int = 8765):
         self._ready = _ready

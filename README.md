@@ -36,12 +36,24 @@ CREATE DATABASE telegram_ai_agent_test OWNER telegram_bot;
 
 Set `TELEGRAM_BOT_TOKEN`, `GROQ_API_KEY`, `GROQ_MODEL`, `TAVILY_API_KEY`, and `DATABASE_URL` in `.env`. Use `postgresql://telegram_bot:...@localhost:5432/telegram_ai_agent` for `DATABASE_URL`. Keep `.env` private; it is ignored by Git.
 
-Apply migrations and run the polling bot:
+Apply migrations and run the local FastAPI webhook server:
 
 ```powershell
 python -m alembic upgrade head
 python -m telegram_ai_agent
 ```
+
+Set `TELEGRAM_WEBHOOK_SECRET` to a random 32-byte URL-safe token and `TELEGRAM_WEBHOOK_URL` to the public HTTPS base URL before startup. The app registers `TELEGRAM_WEBHOOK_URL` plus `/telegram/webhook` with Telegram, verifies the registered URL, and preserves pending updates. It keeps the webhook registered when the local process stops. Health routes are `/health/live` and `/health/ready`; the YouTube OAuth callback remains at `/youtube/oauth/callback`.
+
+For a local request smoke test, start the server in one PowerShell window and run in another (replace the secret with the value in `.env`):
+
+```powershell
+$headers = @{ 'X-Telegram-Bot-Api-Secret-Token' = $env:TELEGRAM_WEBHOOK_SECRET }
+Invoke-RestMethod http://127.0.0.1:8012/health/live
+Invoke-WebRequest -Method Post -Uri http://127.0.0.1:8012/telegram/webhook -Headers $headers -ContentType 'application/json' -Body '{"update_id":1}'
+```
+
+To receive actual Telegram updates locally, expose this port through a trusted HTTPS tunnel and set `TELEGRAM_WEBHOOK_URL` to that tunnel's HTTPS base URL. Startup registers it using the configured secret; shutdown does not call `deleteWebhook`.
 
 For tests that exercise PostgreSQL, create a separate test database and set `TEST_DATABASE_URL` in the current PowerShell session before running:
 

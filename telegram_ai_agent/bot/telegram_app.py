@@ -100,6 +100,15 @@ class StoryLifecycleApplication(Application):
             if task is None or task.done():
                 self.bot_data[task_key] = asyncio.create_task(worker.start(), name=task_name)
 
+    def stop_running(self) -> None:
+        # The PTB owner monitor predates the FastAPI host. In webhook mode
+        # there is no run_polling loop to stop; withdraw readiness instead.
+        if self.bot_data.get("webhook_mode"):
+            mark_ready(False)
+            logger.critical("Webhook process lost PostgreSQL ownership; readiness withdrawn")
+            return
+        super().stop_running()
+
     async def stop(self) -> None:
         stop_error = None
         try:
@@ -315,7 +324,6 @@ async def _post_init(application: Application) -> None:
             from telegram_ai_agent.stories.media_storage import MediaRetentionWorker
 
             application.bot_data["media_retention_worker"] = MediaRetentionWorker(application, settings)
-        mark_ready(True)
     except Exception as exc:
         application.bot_data.pop("story_worker", None)
         audio_worker = application.bot_data.get("story_audio_worker")
@@ -483,10 +491,13 @@ def create_telegram_application(settings: Settings) -> Application:
         .token(settings.telegram_bot_token.get_secret_value())
         .post_init(_post_init)
         .post_shutdown(_post_shutdown)
-        .concurrent_updates(32)
+        # Webhook requests call process_update directly, so each HTTP request
+        # remains active until its handler finishes and receipt state is safe.
+        .concurrent_updates(False)
         .build()
     )
     application.bot_data["settings"] = settings
+    application.bot_data["webhook_mode"] = True
     application.bot_data["story_video_runtime_enabled"] = False
     application.bot_data["youtube_runtime_enabled"] = False
     application.bot_data["request_queue"] = PerUserRequestQueue()

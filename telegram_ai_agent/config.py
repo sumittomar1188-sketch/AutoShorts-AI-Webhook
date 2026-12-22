@@ -2,7 +2,7 @@ from functools import lru_cache
 from datetime import datetime
 from pathlib import Path
 import re
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -11,6 +11,11 @@ from sqlalchemy.engine import make_url
 
 class Settings(BaseSettings):
     telegram_bot_token: SecretStr
+    telegram_webhook_secret: SecretStr | None = None
+    telegram_webhook_url: str | None = None
+    telegram_webhook_path: str = "/telegram/webhook"
+    webhook_host: str = "127.0.0.1"
+    webhook_port: int = 8012
     groq_api_key: SecretStr
     groq_model: str = "llama-3.3-70b-versatile"
     tavily_api_key: SecretStr
@@ -83,6 +88,48 @@ class Settings(BaseSettings):
     media_retention_days: int = 0
     local_scene_retention_days: int = 0
 
+    @field_validator("telegram_webhook_path")
+    @classmethod
+    def validate_telegram_webhook_path(cls, value: str) -> str:
+        if not re.fullmatch(r"/[A-Za-z0-9/_-]{0,255}", value) or value.startswith("//"):
+            raise ValueError("telegram_webhook_path must be a simple absolute URL path")
+        return value
+
+    @field_validator("telegram_webhook_url", mode="before")
+    @classmethod
+    def empty_telegram_webhook_url_is_unconfigured(cls, value):
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("telegram_webhook_url")
+    @classmethod
+    def validate_telegram_webhook_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            parsed = urlsplit(value)
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError("TELEGRAM_WEBHOOK_URL must be a valid public HTTPS base URL") from exc
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+            or (port is not None and not 1 <= port <= 65535)
+        ):
+            raise ValueError("TELEGRAM_WEBHOOK_URL must be a valid public HTTPS base URL")
+        return value.rstrip("/")
+
+    @field_validator("webhook_port")
+    @classmethod
+    def validate_webhook_port(cls, value: int) -> int:
+        if not 1 <= value <= 65535:
+            raise ValueError("webhook_port must be between 1 and 65535")
+        return value
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     @model_validator(mode="before")
@@ -137,7 +184,7 @@ class Settings(BaseSettings):
     @classmethod
     def validate_postgres_url(cls, value: SecretStr) -> SecretStr:
         url = value.get_secret_value()
-        if not url.startswith(("postgresql://", "postgres://")):
+        if not url.startswith(("postgresql://", "postgres://", "postgresql+asyncpg://")):
             raise ValueError("DATABASE_URL must use a PostgreSQL URL")
         parsed = make_url(url)
         override_keys = {str(key).lower() for key in parsed.query}.intersection(

@@ -558,6 +558,9 @@ async def handle_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     error = context.error
     if error is not None:
+        update_id = getattr(update, "update_id", None)
+        if isinstance(update_id, int):
+            context.application.bot_data.setdefault("failed_webhook_update_ids", set()).add(update_id)
         if update is None and isinstance(error, Conflict):
             logger.error(
                 "Telegram getUpdates polling conflict",

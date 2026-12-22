@@ -79,6 +79,19 @@ class TelegramUpdateProcessing(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class TelegramWebhookReceipt(Base):
+    """Durable idempotency receipt for every Telegram webhook update type."""
+
+    __tablename__ = "telegram_webhook_receipts"
+    __table_args__ = (
+        CheckConstraint("status IN ('processing', 'failed', 'completed')", name="ck_telegram_webhook_receipt_status"),
+    )
+
+    telegram_update_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class StoryStudioSession(Base):
     """One interactive Story Studio draft per Telegram user."""
 

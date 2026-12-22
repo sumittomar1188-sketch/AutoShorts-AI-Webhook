@@ -140,22 +140,12 @@ def test_uncaught_database_failure_logs_safe_metadata_and_exits_without_tracebac
         groq_api_key=SimpleNamespace(get_secret_value=lambda: "groq-placeholder"),
         tavily_api_key=SimpleNamespace(get_secret_value=lambda: "tavily-placeholder"),
         database_url=SimpleNamespace(get_secret_value=lambda: url),
-        youtube_oauth_bind_port=8765,
+        telegram_webhook_secret=None, gemini_api_key=None, cloudflare_api_token=None,
+        r2_enabled=False, webhook_host="127.0.0.1", webhook_port=8012,
     ))
-    from telegram_ai_agent.bot import telegram_app
-    monkeypatch.setattr(telegram_app, "create_telegram_application",
+    monkeypatch.setattr(app_main, "create_app",
                         lambda _settings: (_ for _ in ()).throw(error))
-    class FakeHealthServer:
-        def __init__(self, *_args, **_kwargs): pass
-        @staticmethod
-        def configured_port(): return 9000
-        def start(self): pass
-        def close(self): pass
-    monkeypatch.setattr(app_main, "HealthServer", FakeHealthServer)
-    monkeypatch.setattr(
-        app_main, "acquire_polling_owner",
-        lambda _token: SimpleNamespace(release=lambda: None),
-    )
+    monkeypatch.setattr(app_main, "uvicorn", SimpleNamespace(run=lambda *_args, **_kwargs: None), raising=False)
     caplog.set_level("CRITICAL", logger="telegram_ai_agent.main")
     with pytest.raises(SystemExit) as caught:
         app_main.main()
