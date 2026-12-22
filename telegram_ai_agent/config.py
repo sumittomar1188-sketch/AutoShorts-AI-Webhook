@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     story_video_worker_enabled: bool = False
     story_video_enqueue_after: datetime | None = None
     story_video_storage_dir: Path | None = None
+    story_video_scene_storage_dir: Path | None = None
     story_video_max_concurrent_jobs: int = 1
     story_video_max_attempts: int = 3
     story_video_lease_seconds: int = 900
@@ -244,7 +245,7 @@ class Settings(BaseSettings):
                 raise ValueError("STORY_VIDEO_ENQUEUE_AFTER is required to avoid backfilling historical stories")
             if self.story_video_enqueue_after.tzinfo is None:
                 raise ValueError("STORY_VIDEO_ENQUEUE_AFTER must include a timezone")
-        for name in ("story_video_storage_dir", "story_video_music_dir"):
+        for name in ("story_video_storage_dir", "story_video_scene_storage_dir", "story_video_music_dir"):
             value = getattr(self, name)
             if value is not None and not value.is_absolute():
                 raise ValueError(f"{name.upper()} must be an absolute path")

@@ -149,12 +149,22 @@ class R2MediaStore:
             raise MediaStorageError("r2_media_delete_failed", exception_class=type(exc).__name__) from None
 
 
-def cleanup_scene_images(storage_root: Path, video_job_id: UUID) -> int:
+def cleanup_scene_images(
+    storage_root: Path, video_job_id: UUID, *, scene_storage_root: Path | None = None
+) -> int:
     """Remove only generated scene-image files for an eligible, rejected publication."""
     root = storage_root.resolve()
     job_dir = (root / "jobs" / str(video_job_id)).resolve()
-    scenes_dir = job_dir / "scenes"
-    if root not in job_dir.parents or not scenes_dir.is_dir():
+    if root not in job_dir.parents:
+        return 0
+    if scene_storage_root is None:
+        scenes_dir = job_dir / "scenes"
+    else:
+        scene_root = Path(scene_storage_root).resolve()
+        scenes_dir = (scene_root / str(video_job_id)).resolve()
+        if scene_root not in scenes_dir.parents:
+            return 0
+    if not scenes_dir.is_dir():
         return 0
     removed = 0
     for path in scenes_dir.iterdir():
@@ -201,9 +211,12 @@ class MediaRetentionWorker:
                         retention_days=self.settings.local_scene_retention_days
                     )
                     root = Path(self.settings.story_video_storage_dir)
+                    scene_root = getattr(self.settings, "story_video_scene_storage_dir", None)
                     for video_id in ids:
                         try:
-                            removed = await asyncio.to_thread(cleanup_scene_images, root, video_id)
+                            removed = await asyncio.to_thread(
+                                cleanup_scene_images, root, video_id, scene_storage_root=scene_root
+                            )
                             if removed:
                                 logger.info("Terminal video scene images cleaned from local storage",
                                             extra={"scene_image_count": removed,

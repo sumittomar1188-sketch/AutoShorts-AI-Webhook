@@ -1,3 +1,4 @@
+import pytest
 from pydantic import SecretStr
 from pydantic import ValidationError
 from sqlalchemy.engine import make_url
@@ -144,6 +145,28 @@ def test_story_audio_storage_requires_absolute_path():
         assert "absolute persistent path" in str(exc)
     else:
         raise AssertionError("A relative and potentially ephemeral storage path must be rejected")
+
+
+def test_story_video_scene_storage_requires_absolute_path(tmp_path):
+    settings = Settings(
+        _env_file=None,
+        telegram_bot_token=SecretStr("telegram-test"),
+        groq_api_key=SecretStr("groq-test"),
+        tavily_api_key=SecretStr("tavily-test"),
+        database_url=SecretStr("postgresql://user:placeholder@localhost/telegram_ai_db"),
+        story_video_scene_storage_dir=tmp_path.resolve() / "scenes",
+    )
+    assert settings.story_video_scene_storage_dir == tmp_path.resolve() / "scenes"
+
+    with pytest.raises(ValidationError, match="STORY_VIDEO_SCENE_STORAGE_DIR must be an absolute path"):
+        Settings(
+            _env_file=None,
+            telegram_bot_token=SecretStr("telegram-test"),
+            groq_api_key=SecretStr("groq-test"),
+            tavily_api_key=SecretStr("tavily-test"),
+            database_url=SecretStr("postgresql://user:placeholder@localhost/telegram_ai_db"),
+            story_video_scene_storage_dir="relative/scenes",
+        )
 
 
 def test_r2_is_off_by_default_and_retention_is_disabled():

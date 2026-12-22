@@ -13,6 +13,7 @@ from telegram_ai_agent.stories.video import (
     StoryScenePlan,
     StoryVideoError,
     StoryVideoPipeline,
+    _scene_images_dir,
     VideoCharacter,
     VideoScene,
     create_scene_plan,
@@ -30,6 +31,17 @@ from telegram_ai_agent.stories.video import (
 
 
 STORY = "Asha entered the forest. She found the old bridge. A storm began. Asha helped a child. They crossed the river. The village lights appeared. They returned home safely."
+
+
+def test_scene_images_use_configured_separate_storage_root(tmp_path):
+    video_id = uuid4()
+    root = tmp_path / "scenes"
+    job_dir = tmp_path / "videos" / "jobs" / str(video_id)
+
+    assert _scene_images_dir(
+        SimpleNamespace(story_video_scene_storage_dir=root), video_id, job_dir
+    ) == root / str(video_id)
+    assert _scene_images_dir(SimpleNamespace(), video_id, job_dir) == job_dir / "scenes"
 
 
 def plan_for_story():

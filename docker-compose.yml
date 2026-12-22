@@ -1,34 +1,35 @@
 services:
   autoshorts-bot:
-    profiles: ["polling"]
-    platform: linux/amd64
     build:
       context: .
       dockerfile: Dockerfile
     env_file:
-      - .env.docker
+      - .env
     environment:
-      X_ZOHO_CATALYST_LISTEN_PORT: "9000"
-      STORY_AUDIO_STORAGE_DIR: /var/lib/autoshorts/audio
-      STORY_VIDEO_STORAGE_DIR: /var/lib/autoshorts/video
+      WEBHOOK_HOST: 0.0.0.0
+      WEBHOOK_PORT: "8012"
+      STORY_AUDIO_STORAGE_DIR: /app/storage/audio
+      STORY_VIDEO_STORAGE_DIR: /app/storage/videos
+      STORY_VIDEO_SCENE_STORAGE_DIR: /app/storage/scenes
+      TMPDIR: /app/storage/temp
     volumes:
-      - autoshorts-media:/var/lib/autoshorts
+      - autoshorts-storage:/app/storage
     ports:
-      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:8012:8012"
     init: true
     restart: unless-stopped
-    stop_grace_period: 45s
+    stop_grace_period: 180s
     logging:
       driver: json-file
       options:
         max-size: "10m"
         max-file: "5"
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health/ready', timeout=3).read()"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8012/health/ready', timeout=3).read()"]
       interval: 30s
       timeout: 5s
-      start_period: 15s
+      start_period: 60s
       retries: 3
 
 volumes:
-  autoshorts-media:
+  autoshorts-storage:

@@ -52,6 +52,8 @@ python -m pytest -q
 
 The database integration fixture creates and drops a uniquely named schema in that test database. It does not use `DATABASE_URL` or touch the application database.
 
+For the single-container Docker deployment on another laptop, follow [docs/deployment.md](docs/deployment.md). Compose uses the remote PostgreSQL URL from `.env`, a persistent named storage volume, and the FastAPI webhook entry point; it does not start a PostgreSQL container.
+
 ## Behavior and operations
 
 - `/start` creates or resumes the active conversation.

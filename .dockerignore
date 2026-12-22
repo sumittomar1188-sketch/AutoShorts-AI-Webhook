@@ -1,8 +1,14 @@
 .git
+.aws
+.agents
+.codex
 .venv
 venv
+tests
+docs
 __pycache__
 *.py[cod]
+.mypy_cache
 .pytest_cache
 pytest-cache-files-*
 tests/temp
@@ -21,6 +27,16 @@ backups
 *.dump
 *.pgdump
 *.backup
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.wal
+*.shm
+*.pem
+*.key
+*.p12
+*.pfx
 .env
 .env.*
 !.env.example
@@ -41,3 +57,5 @@ media
 htmlcov
 .ruff_cache
 .tmp
+build
+dist

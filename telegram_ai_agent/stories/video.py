@@ -42,6 +42,17 @@ def youtube_video_dimensions(publishing_format: str) -> tuple[int, int]:
     raise StoryVideoError("youtube_publication_format_invalid")
 
 
+def _scene_images_dir(settings, video_job_id, job_dir: Path) -> Path:
+    configured_root = getattr(settings, "story_video_scene_storage_dir", None)
+    if configured_root is None:
+        return job_dir / "scenes"
+    root = Path(configured_root).resolve()
+    target = (root / str(video_job_id)).resolve()
+    if root not in target.parents:
+        raise StoryVideoError("unsafe_scene_storage_path")
+    return target
+
+
 class VideoCharacter(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     profile: str = Field(min_length=10, max_length=500)
@@ -786,7 +797,7 @@ class StoryVideoPipeline:
         job_dir = (root / "jobs" / str(work.video_id)).resolve()
         if root not in job_dir.parents:
             raise StoryVideoError("unsafe_video_storage_path")
-        images_dir = job_dir / "scenes"
+        images_dir = _scene_images_dir(self.settings, work.video_id, job_dir)
         job_dir.mkdir(parents=True, exist_ok=True)
         original_audio = Path(work.audio_path).resolve()
         if not original_audio.is_file():
@@ -876,7 +887,7 @@ class StoryVideoPipeline:
             raise StoryVideoError("youtube_video_duration_out_of_supported_range")
         plan = StoryScenePlan.model_validate(work.scene_plan)
         plan = validate_scene_plan(plan, work.story_text)
-        images_dir = job_dir / "scenes"
+        images_dir = _scene_images_dir(self.settings, work.video_job_id, job_dir)
         images_dir.mkdir(parents=True, exist_ok=True)
         images = []
         for index in range(1, SCENE_COUNT + 1):

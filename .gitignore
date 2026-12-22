@@ -8,6 +8,12 @@ backups/
 *.dump
 *.pgdump
 *.backup
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.wal
+*.shm
 *.pem
 *.key
 *.p12

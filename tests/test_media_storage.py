@@ -88,3 +88,15 @@ def test_scene_cleanup_removes_only_scene_images_after_eligibility_is_establishe
 
 def test_scene_cleanup_refuses_path_escape(tmp_path):
     assert cleanup_scene_images(tmp_path, uuid4()) == 0
+
+
+def test_scene_cleanup_supports_separate_configured_scene_root(tmp_path):
+    video_id = uuid4()
+    scene_root = tmp_path / "scenes"
+    scene_dir = scene_root / str(video_id)
+    scene_dir.mkdir(parents=True)
+    (scene_dir / "scene_01.jpg").write_bytes(b"synthetic")
+    (scene_dir / "scene_plan.json").write_text("{}", encoding="utf-8")
+
+    assert cleanup_scene_images(tmp_path / "videos", video_id, scene_storage_root=scene_root) == 1
+    assert [path.name for path in scene_dir.iterdir()] == ["scene_plan.json"]
